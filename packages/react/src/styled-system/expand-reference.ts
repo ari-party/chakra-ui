@@ -1,14 +1,121 @@
 import { esc } from "./esc"
 
 /**
+ * Check if a string is a complete token reference (either {path} or token(path, fallback))
+ */
+const isCompleteReference = (str: string): boolean => {
+  const trimmed = str.trim()
+
+  // Check for curly bracket reference: {path}
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    return true
+  }
+
+  // Check for token function reference: token(path, fallback)
+  if (trimmed.startsWith("token(") && trimmed.endsWith(")")) {
+    return true
+  }
+
+  return false
+}
+
+/**
+ * Resolve a complete token reference (either {path} or token(path, fallback))
+ * This function handles the case where the entire string is a reference
+ */
+const resolveCompleteReference = (
+  str: string,
+  resolve: (path: string) => string | undefined,
+): string => {
+  const trimmed = str.trim()
+
+  // Handle curly bracket reference: {path}
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    const path = trimmed.slice(1, -1)
+    const resolved = resolve(path)
+    return resolved ?? path
+  }
+
+  // Handle token function reference: token(path, fallback)
+  if (trimmed.startsWith("token(") && trimmed.endsWith(")")) {
+    const content = trimmed.slice(6, -1) // Remove "token(" and ")"
+
+    // Find the comma that separates path from fallback
+    let commaIndex = -1
+    let parenCount = 0
+
+    for (let i = 0; i < content.length; i++) {
+      const char = content[i]
+      if (char === "(") parenCount++
+      else if (char === ")") parenCount--
+      else if (char === "," && parenCount === 0) {
+        commaIndex = i
+        break
+      }
+    }
+
+    if (commaIndex === -1) {
+      // No fallback, just resolve the path
+      const path = content.trim()
+      const resolved = resolve(path)
+      return resolved ?? esc(path)
+    }
+
+    // Has fallback
+    const path = content.slice(0, commaIndex).trim()
+    const fallback = content.slice(commaIndex + 1).trim()
+
+    const resolvedPath = resolve(path)
+
+    if (resolvedPath) {
+      return resolvedPath
+    }
+
+    // Path doesn't exist, resolve the fallback
+    if (fallback.startsWith("token(") && fallback.endsWith(")")) {
+      // Nested token reference
+      return resolveCompleteReference(fallback, resolve)
+    } else if (fallback.startsWith("{") && fallback.endsWith("}")) {
+      // Nested curly bracket reference
+      return resolveCompleteReference(fallback, resolve)
+    } else {
+      // Simple fallback value
+      const resolvedFallback = resolve(fallback)
+      return resolvedFallback ?? fallback
+    }
+  }
+
+  return str
+}
+
+/**
  * Recursively parse a string to extract Panda token references (curly or with the `token` function syntax)
  * Allows nested token references, e.g. `token(colors.xxx.yyy, token(colors.aaa.bbb, blue))`
  * Properly ignore CSS vars in fallback syntax, e.g. `token(colors.xxx.yyy, var(--some-var, var(--can-be-nested, blue)))`
+ *
+ * If the entire string is a reference, it will be resolved completely including nested references.
+ * If it's not a complete reference, it will be processed as a partial string with embedded references.
  */
 export const expandTokenReferences = (
   str: string,
   resolve: (path: string) => string | undefined,
 ) => {
+  // If the entire string is a complete reference, resolve it directly
+  if (isCompleteReference(str)) {
+    return resolveCompleteReference(str, resolve)
+  }
+
+  // Otherwise, process as a partial string with embedded references
+  return processPartialString(str, resolve)
+}
+
+/**
+ * Process a string that may contain embedded token references
+ */
+const processPartialString = (
+  str: string,
+  resolve: (path: string) => string | undefined,
+): string => {
   let expanded = ""
   let index = 0
 
