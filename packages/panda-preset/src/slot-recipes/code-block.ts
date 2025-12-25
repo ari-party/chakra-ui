@@ -150,6 +150,7 @@ export const codeBlockSlotRecipe = defineSlotRecipe({
             bg: "var(--highlight-bg)",
             borderStartWidth: "2px",
             borderStartColor: "var(--highlight-border)",
+            pointerEvents: "none",
           },
         },
         "&[data-diff='added']": {
